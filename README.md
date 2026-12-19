@@ -1,30 +1,118 @@
-# DevOps-16: Project Aegis — Resilient Multi-Cluster GitOps Failover Platform
+# DevOps-16: Aegis - Resilient Secrets & Multi-Cluster GitOps Delivery Platform
 
-**Status:** ~60% Complete (Phase 1 & 2 Integration Verified)  
-**Focus:** Automated multi-cluster ingress failover and cold-standby VM promotion on Proxmox VE.
+**Automated observability, edge failover, and cold-standby DR control plane extending existing CI/CD, GitOps (`ArgoCD`), and secrets delivery (`Vault`) - reusing the bare-metal monitoring host (`<ORCHESTRATOR_HOST>`) with zero duplicated Prometheus infrastructure.**
 
-## Overview
-Project Aegis is a self-healing homelab failover architecture designed to maintain service availability across two independent Kubernetes clusters without running duplicate ingress controllers inside the same cluster:
+---
 
-- **Primary Cluster (`<PRIMARY_CLUSTER>-k8s-control-01` / `<LEGACY_GATEWAY_IP>88`):** Runs `ingress-nginx` (`LoadBalancer`) serving 6 active CI/CD, GitOps, identity, and observability routes (`*.<INTERNAL_DOMAIN>`, `*.<LAB_DOMAIN>`).
-- **Standby Cluster (`<K3S_NODE>` / `<K3S_NODE_IP>`):** Runs `traefik` (`LoadBalancer`, default `IngressClass`) as a warm/standby ingress target.
-- **Edge Failover Proxy (`<ORCHESTRATOR_HOST>` / `<JUMPBOX_IP>`):** NGINX `1.24.0` sits in front of both clusters via `/etc/nginx/sites-available/aegis-failover.conf`, forwarding `Host` headers to the primary cluster and automatically failing over to the standby cluster (`max_fails=2 fail_timeout=10s`, `backup`).
-- **Cold-Standby Compute (`<PVE_SECONDARY_NODE>` / `<PVE_SECONDARY_IP>`):** Recovery VMs `203` (`<STANDBY_VPN_VM>`) and `204` (`<STANDBY_BASTION_VM>`) are restored on `local-lvm` with least-privilege API RBAC (`aegis@pve!failover` / `AegisPower`) scoped strictly to `/vms/203` and `/vms/204`.
+![System Architecture Diagram](docs/images/system-architecture.jpg)
 
-## Milestones Completed (~60%)
-- **Standby Infrastructure Restored:** VMs `203` and `204` restored to `<PVE_SECONDARY_NODE>` (`local-lvm`) and validated.
-- **Least-Privilege Proxmox API RBAC:** Scoped `aegis@pve!failover` token and `AegisPower` role verified against both standby VMs.
-- **Dual-Cluster Ingress Discovery:** Audited all 6 active `ingress-nginx` routes on `k8s` and verified `traefik` as the default `LoadBalancer` IngressClass on `<K3S_NODE>`.
-- **Edge HTTP Failover Deployed:** Added `/etc/nginx/sites-available/aegis-failover.conf` alongside existing `<ORCHESTRATOR_HOST>` sites (`<PUBLIC_DDNS_HOST>`, `grafana.<INTERNAL_DOMAIN>`) with zero downtime or conflicts.
-- **Smoke Testing Verified:** `sudo nginx -t`, clean reload, and `curl -I -H "Host: argocd.<INTERNAL_DOMAIN>" http://127.0.0.1/` returned `HTTP/1.1 200 OK`.
-- **Automated Sanitized Mirroring:** `scripts/sync-public.sh` mirrors and sanitizes both `README.md` and `docs/HANDOFF.md` into `-public` with automated leak checking.
+![Status](https://img.shields.io/badge/Status-~60%25%20Complete-yellow?style=flat)
+![Proxmox VE](https://img.shields.io/badge/Proxmox_VE-E57000?style=flat&logo=proxmox&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/k3s-326CE5?style=flat&logo=kubernetes&logoColor=white)
+![ArgoCD](https://img.shields.io/badge/ArgoCD-EF7B4D?style=flat&logo=argo&logoColor=white)
+![Vault](https://img.shields.io/badge/Vault-000000?style=flat&logo=vault&logoColor=white)
+![NGINX](https://img.shields.io/badge/NGINX-009639?style=flat&logo=nginx&logoColor=white)
+![Traefik](https://img.shields.io/badge/Traefik-24A1C1?style=flat&logo=traefikproxy&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=flat&logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-F46800?style=flat&logo=grafana&logoColor=white)
+![Ansible](https://img.shields.io/badge/Ansible-EE0000?style=flat&logo=ansible&logoColor=white)
+![WireGuard](https://img.shields.io/badge/WireGuard-88171A?style=flat&logo=wireguard&logoColor=white)
 
-## Next Steps (~40% Remaining)
-1. Build Python `recovery-webhook`, `.env` template, and Ansible playbook on `<ORCHESTRATOR_HOST>` to trigger Proxmox API power-on for VMs `203` & `204` on `<PVE_SECONDARY_NODE>`.
-2. Rotate the `aegis@pve!failover` API token secret before storing it in `.env`.
-3. Extend `/etc/nginx/sites-available/aegis-failover.conf` for HTTPS/TLS (port `443`).
-4. Author matching `traefik` `Ingress` manifests on `<K3S_NODE>` for all 6 hostnames.
-5. Execute an end-to-end simulated outage test (`<LEGACY_GATEWAY_IP>88` down -> verify failover to `<K3S_NODE_IP>` + VM `203`/`204` boot).
+## 1. Overview & Executive Summary
 
-## Documentation
-- [`docs/HANDOFF.md`](docs/HANDOFF.md) — Full implementation log, network inventory, troubleshooting notes, and Phase 2 handoff.
+**DevOps-16: Aegis** extends the existing `CI/CD`, `GitOps`, and `Vault` delivery pipeline with:
+- **Edge HTTP Failover (`<ORCHESTRATOR_HOST>` / `<JUMPBOX_IP>`):** NGINX `1.24.0` sits in front of the primary cluster (`<PRIMARY_CLUSTER>-k8s-control-01` / `<LEGACY_GATEWAY_IP>88`, `ingress-nginx`) and standby cluster (`<K3S_NODE>` / `<K3S_NODE_IP>`, `traefik`) via `/etc/nginx/sites-available/aegis-failover.conf`.
+- **Cold-Standby DR Compute (`<PVE_SECONDARY_NODE>` / `<PVE_SECONDARY_IP>`):** Recovery VMs `203` (`<STANDBY_VPN_VM>`) and `204` (`<STANDBY_BASTION_VM>`) on `local-lvm`, powered on via least-privilege RBAC (`aegis@pve!failover` / `AegisPower` scoped to `/vms/203` and `/vms/204`).
+- **Out-of-Band Monitoring Reuse:** Reuses bare-metal `<ORCHESTRATOR_HOST>` (`systemd-detect-virt`: `none`) for Prometheus, Grafana, and `ansible-webhook` - zero duplicated Prometheus infrastructure.
+
+> **Security & Sanitization:** The `-public` mirror is scrubbed of RFC1918 IPs, hostnames, and internal DNS (`*.<INTERNAL_DOMAIN>`, `*.<LAB_DOMAIN>`, DDNS) via `scripts/sync-public.sh`.
+
+### Architectural Design Principles
+- **Zero Duplicate Telemetry Stacks:** Reuses Prometheus, Grafana, and `ansible-webhook` on `<ORCHESTRATOR_HOST>`.
+- **Dual-Controller Separation:** `<PRIMARY_CLUSTER>-k8s-control-01` keeps `ingress-nginx`; `<K3S_NODE>` keeps `traefik`. Failover happens at the edge.
+- **Least-Privilege Cold-Standby:** VMs `203` and `204` stay off until triggered via `aegis@pve!failover`.
+
+---
+
+## 2. Architecture & Control Flow
+
+### Existing CI/CD, GitOps & Secrets Pipeline (Unchanged)
+    [ GitHub ] -> [ Actions ] -> [ k3s Runners ] -> [ Registry / Vault ] -> [ ArgoCD ] -> [ k8s & <K3S_NODE> ]
+
+### Edge Failover, Telemetry & Automated DR Topology
+    [ <ORCHESTRATOR_HOST> (<JUMPBOX_IP>) - Bare Metal ]       [ K8s Primary / Standby ]
+    +--------------------------------------+       +----------------------------------+
+    | NGINX 1.24.0 (aegis-failover.conf)   |------>| <PRIMARY_CLUSTER>-k8s-control-01            |
+    |  - primary: max_fails=2 timeout=10s  |       | <LEGACY_GATEWAY_IP>88 (ingress-nginx)    |
+    |  - backup:  automatic failover       |       +----------------------------------+
+    |                                      |       +----------------------------------+
+    | Prometheus & Grafana (existing)      |------>| <K3S_NODE>                            |
+    | ansible-webhook / recovery-webhook   |       | <K3S_NODE_IP> (traefik, default) |
+    +------------------+-------------------+       +----------------------------------+
+                       | Proxmox API: aegis@pve!failover (AegisPower)
+                       v
+            +---------------------------------+
+            | <PVE_SECONDARY_NODE> (<PVE_SECONDARY_IP>) local-lvm |
+            |  - VM 203 (<STANDBY_VPN_VM>)  |
+            |  - VM 204 (<STANDBY_BASTION_VM>)         |
+            +---------------------------------+
+
+---
+
+## 3. Technology Stack & Infrastructure Inventory
+
+| Layer | Component | Host / Address | Status |
+| :--- | :--- | :--- | :--- |
+| **CI/CD** | GitHub Actions | `k3s` runners | Existing |
+| **Registry & Secrets** | Container Registry / Vault | Cluster / Vault | Existing |
+| **GitOps** | ArgoCD | `<PRIMARY_CLUSTER>-k8s-control-01` & `<K3S_NODE>` | Existing |
+| **Monitoring & Edge Proxy** | Bare-metal, NGINX `1.24.0`, Prometheus, Grafana, `ansible-webhook` | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`) | **Live & Verified** |
+| **Primary Cluster** | Kubernetes (`ingress-nginx`, `LoadBalancer`) | `<PRIMARY_CLUSTER>-k8s-control-01` (`<LEGACY_GATEWAY_IP>88`) | **Audited (6 Routes)** |
+| **Standby Cluster** | K3s (`traefik`, default `IngressClass`) | `<K3S_NODE>` (`<K3S_NODE_IP>`) | **Warm Standby** |
+| **Hypervisor (DR)** | Proxmox VE (`local-lvm`) | `<PVE_SECONDARY_NODE>` (`<PVE_SECONDARY_IP>`) | **Verified** |
+| **Cold-Standby VPN** | `<STANDBY_VPN_VM>` (`aegis@pve!failover`) | `<PVE_SECONDARY_NODE>` (VM `203`) | **Restored & Scoped** |
+| **Cold-Standby Bastion** | `<STANDBY_BASTION_VM>` (`aegis@pve!failover`) | `<PVE_SECONDARY_NODE>` (VM `204`) | **Restored & Scoped** |
+| **Exporters** | `blackbox_exporter`, `pve-exporter` | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`) | Planned |
+| **Failover Automation** | Python `recovery-webhook`, `.env`, Ansible | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`) | Planned |
+
+---
+
+## 4. Audited Primary Ingress Routes (`ingress-nginx`)
+
+| Hostname | Namespace / Ingress | Ports | Standby (`traefik`) |
+| :--- | :--- | :--- | :--- |
+| `argocd.<INTERNAL_DOMAIN>` | `argocd/argocd-ingress` | `80, 443` | Pending (Phase 4) |
+| `jenkins.<INTERNAL_DOMAIN>` | `cicd/jenkins-ingress` | `80, 443` | Pending (Phase 4) |
+| `nginx.<LAB_DOMAIN>` | `default/nginx-ingress` | `80` | Pending (Phase 4) |
+| `jenkins-lab.<INTERNAL_DOMAIN>` | `identity-lab/jenkins-sso-lab` | `80` | Pending (Phase 4) |
+| `keycloak.<INTERNAL_DOMAIN>` | `identity/keycloak` | `80` | Pending (Phase 4) |
+| `otel.<LAB_DOMAIN>` | `observability/otel-gateway-otlp` | `80` | Pending (Phase 4) |
+
+---
+
+## 5. Key Capabilities & Engineering Standards
+
+1. **Out-of-Band Monitoring & Edge Failover:** Runs on bare-metal `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`), independent of cluster control-plane state.
+2. **Scoped Proxmox API RBAC:** `AegisPower` limits `aegis@pve!failover` strictly to `/vms/203` and `/vms/204`.
+3. **Zero-Disruption Coexistence:** `aegis-failover.conf` runs alongside existing `<ORCHESTRATOR_HOST>` SSL sites (`<PUBLIC_DDNS_HOST>`, `grafana.<INTERNAL_DOMAIN>`).
+4. **Automated Sanitized Mirroring:** `scripts/sync-public.sh` scrubs IPs, hostnames, internal domains, and usernames, exiting non-zero on any leak.
+
+---
+
+## 6. Validation & Behavioral Proof
+
+- **[Phase 1 - Standby DR & RBAC (Verified)]:** VMs `203` and `204` restored on `<PVE_SECONDARY_NODE>` (`local-lvm`); `aegis@pve!failover` scoped strictly to `/vms/203` and `/vms/204`.
+- **[Phase 2 - Edge HTTP Failover (Verified)]:** Audited all 6 `ingress-nginx` routes, verified `traefik` on `<K3S_NODE>`, deployed `aegis-failover.conf`, confirmed `HTTP/1.1 200 OK`.
+- **[Phase 3 - Webhook & Exporters (Planned)]:** Rotate token secret into `.env`, build Python `recovery-webhook` + Ansible playbook, add `blackbox_exporter` / `pve-exporter`.
+- **[Phase 4 - HTTPS & Route Parity (Planned)]:** Extend `aegis-failover.conf` to port `443` and author matching `traefik` Ingresses on `<K3S_NODE>`.
+- **[Phase 5 - Failover Drill (Planned)]:** Simulate `<LEGACY_GATEWAY_IP>88` outage, verify failover to `<K3S_NODE_IP>` and VM `203`/`204` boot.
+
+### Live Verification Commands
+    sudo nginx -t && sudo systemctl reload nginx
+    curl -I -H "Host: argocd.<INTERNAL_DOMAIN>" http://127.0.0.1/
+    ./scripts/sync-public.sh
+
+---
+
+## 7. Documentation
+- [`docs/HANDOFF.md`](docs/HANDOFF.md) - Full Phase 1 & 2 implementation log, network inventory, RBAC details, and troubleshooting notes.
