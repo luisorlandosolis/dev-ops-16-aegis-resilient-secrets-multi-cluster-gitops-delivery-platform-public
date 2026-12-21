@@ -116,3 +116,18 @@
 
 ## 7. Documentation
 - [`docs/HANDOFF.md`](docs/HANDOFF.md) - Full Phase 1 & 2 implementation log, network inventory, RBAC details, and troubleshooting notes.
+
+---
+
+## 8. Dual-Site Observability & ArgoCD Separation (Verified)
+
+Both clusters now have isolated GitOps control planes (`argocd.<INTERNAL_DOMAIN>` on `.188` vs. local-only `argocd-b.<INTERNAL_DOMAIN>` on `.221` via Traefik TLS) and live dual-site Prometheus/Grafana monitoring (`aegis-dual-site`) on `<ORCHESTRATOR_HOST>`:
+
+| Job / Component | Target | Status |
+| :--- | :--- | :--- |
+| `pve_a` (`module: site_a`) | `<LEGACY_GATEWAY_IP>54` (`node/pve`) | **Live (`up == 1`, zero 401s)** |
+| `pve` (`module: default`) | `<PVE_SECONDARY_IP>` (`node/<PVE_SECONDARY_NODE>`) | **Live (`up == 1`, token rotation pending)** |
+| `blackbox_http_a` | `https://argocd.<INTERNAL_DOMAIN>/` | **Live (`up == 1`, ~12ms)** |
+| `blackbox_http` | `https://argocd-b.<INTERNAL_DOMAIN>/` | **Live (`up == 1`, ~13ms)** |
+
+**Hardening & Next Steps:** Rotate Site B default token (keeping `setfacl u:101:r` on `/etc/aegis/pve.yml`), scope Site A token to `PVEAuditor`, and wire two-webhook failover correlation (`SiteADown` + Argo CD `OutOfSync`) with `dry_run: true` Ansible validation.
