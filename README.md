@@ -189,3 +189,20 @@ Although the Aegis pipeline was built to support **fully automated** failover, w
   2. **Require multi-signal quorum:** Keep the 900s cooldown active and require both HTTP probe failure and hypervisor node unreachable (plus `OutOfSync` from Git) before triggering power-on.
   3. **Promote Site B Argo CD to automated sync:** In the Site B Application manifest in Git, enable `syncPolicy.automated` (`selfHeal: true`, keeping `prune: false` initially) and merge via PR so Git remains the single source of truth for cutover state.
   4. **Automate edge failover:** Pair automated DNS/NGINX upstream health checks with verified `traefik` route parity on the standby cluster.
+
+## Screenshots & Verification
+
+### Dual-Site Observability (Grafana)
+![Aegis Dual-Site Observability](screenshots/grafana-dual-site-observability.jpg)
+![Aegis Jumpbox, Proxmox & ArgoCD Status](screenshots/grafana-jumpbox-status.jpg)
+
+### GitOps Health (Argo CD)
+![Argo CD Applications Healthy & Synced](screenshots/argocd-applications-healthy.jpg)
+
+### Proxmox Dual-Site Architecture (Primary vs. Cold Standby)
+| Site A — Primary (`pve`, active) | Site B — Standby (`pve-b`, cold failover ready) |
+| :---: | :---: |
+| ![Proxmox Site A Primary](screenshots/proxmox-site-a-primary.jpg) | ![Proxmox Site B Standby](screenshots/proxmox-site-b-standby.png) |
+
+### Aegis Relay Service Logs
+![Aegis Relay Service Logs](screenshots/aegis-relay-logs.jpg)
