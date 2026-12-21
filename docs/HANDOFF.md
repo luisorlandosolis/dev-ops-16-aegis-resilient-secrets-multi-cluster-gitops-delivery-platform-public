@@ -224,3 +224,31 @@ upstream aegis_http {
 2. Check `git status -sb` in `/tmp/aegis-gitops` before committing `aegis.io/site: a` and subscription annotations (`prune: true` can drop uncommitted live annotations during syncs).
 3. Pick one narrow objective: (a) wire Python SMTP alerts, (b) resolve `on-drift-site-a` on `<PRIMARY_CLUSTER>-k8s-control-01`, or (c) run a `k3s` + Argo CD drill before touching live Proxmox B wake gates.
 - **Watchout:** Safe to pause. `DRY_RUN_ONLY` and Proxmox API-token gates remain intact; Site A outages will not auto-wake VMs `203`/`204` or send drift emails.
+
+---
+
+## Multi-Site DR, Cooldown Relay & Site B Argo CD Reconciliation (Verified 2026-12-21)
+
+### 1. Architecture & Endpoints
+| Layer | Component / Service | Host / Endpoint | Role & Guardrails |
+| :--- | :--- | :--- | :--- |
+| **Webhook Relay** | `aegis-relay.service` | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>:9000`) | 15-min cooldown state at `/run/aegis-relay/site_a_down_email.json` |
+| **AIOps Triage** | `dev-ops-14-aiops.service` | `127.0.0.1:8000/webhook/grafana` | Incident triage / RAG ingestion; receives forwarded `SiteADown` webhooks |
+| **GitOps Repo** | `dev-ops-13` | `main` @ `cde1014` | Local path on `<ORCHESTRATOR_HOST>`: `dev-ops-13-platform-resilience-recovery-orchestration-platform` |
+| **Argo CD App** | `recovery-readiness-dev-ops-08-site-b` | `argocd` ns -> `aegis-dr-site-b` | Manual sync, `CreateNamespace=true`, `Prune=false`, `DRY_RUN_ONLY` |
+
+### 2. Git & GitOps Changes Completed
+- **`dev-ops-14` (`30d677c`):** Updated `.gitignore` to ignore generated verification/incident artifacts (`remediation/verification/*.{json,md}` / `INC-*.{json,md}`).
+- **`dev-ops-13` (`4cebd99` -> `2c2e4fb` -> `cde1014`):**
+  - Added `gitops/applications/recovery-readiness-dev-ops-08-site-b.yaml` (`DRY_RUN_ONLY`, `Prune=false`, `CreateNamespace=true`, `targetRevision: HEAD`).
+  - Added `gitops/site-b/dev-ops-08/kustomization.yaml` placeholder (`resources: []`, `commonAnnotations: { aegis.dr/mode: DRY_RUN_ONLY }`).
+  - Pushed `d891a4b..cde1014` (`main -> main`).
+
+### 3. Verified Live State (`2026-12-21T15:32:53Z`)
+- **Relay Cooldown (`aegis-relay` -> `:8000/webhook/grafana`):** Back-to-back `SiteADown` calls verified `PACKET_RECORDED` -> `SUPPRESSED` (`899s` remaining) and `200 OK` on `POST /webhook/grafana`.
+- **Argo CD Reconciliation:** `recovery-readiness-dev-ops-08-site-b` applied cleanly via `kubectl apply --dry-run=server` and `kubectl apply`, reporting **`Synced / Healthy`** at revision `cde1014357c2f87685e85a5c79863f58a2796911` with zero conditions/errors.
+
+### 4. Remaining Guardrails & Final Items
+- **Safety brakes active:** `DRY_RUN_ONLY`, `Prune=false`, and manual Argo CD sync prevent autonomous cutover.
+- **SMTP disabled:** `AEGIS_SMTP_*` is unconfigured in `/etc/aegis/relay.env` (`skipped_no_smtp_env`).
+- **Unpushed telemetry drift in `dev-ops-13`:** 11 local files remain modified (`gitops/readiness/*-stages.yaml` and `recovery-engine/results/*`).

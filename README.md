@@ -145,3 +145,17 @@ The Aegis failover relay (`aegis-relay.service`) is active on `<ORCHESTRATOR_HOS
 | **Argo CD Notifications** | `argocd-notifications-cm` (`<PRIMARY_CLUSTER>-k8s-control-01`) | **Pending `on-drift-site-a` fix & Git persistence** |
 
 **Status:** Safe to pause—`DRY_RUN_ONLY` and Proxmox API-token gates remain intact so Site A outages will not auto-wake VMs `203`/`204` on `<PVE_SECONDARY_NODE>` (`<PVE_SECONDARY_IP>`).
+
+---
+
+## 10. Site B GitOps Reconciliation & AIOps Cooldown Relay (Verified)
+
+The end-to-end `SiteADown` alert correlation path (`aegis-relay` -> `dev-ops-14-aiops`) and Site B Argo CD placeholder app are now live and verified in `DRY_RUN_ONLY` mode:
+
+| Component | Endpoint / App | Status |
+| :--- | :--- | :--- |
+| **`aegis-relay` Cooldown** | `<JUMPBOX_IP>:9000` (`/run/aegis-relay/site_a_down_email.json`) | **Verified (`PACKET_RECORDED` -> `SUPPRESSED`, 15m TTL)** |
+| **`dev-ops-14-aiops` Forward** | `127.0.0.1:8000/webhook/grafana` | **Verified (`200 OK`)** |
+| **Site B Argo CD App** | `recovery-readiness-dev-ops-08-site-b` (`aegis-dr-site-b` ns) | **`Synced / Healthy` @ `cde1014` (`DRY_RUN_ONLY`, `Prune=false`)** |
+
+**Final two steps remaining:** Configure `AEGIS_SMTP_*` in `/etc/aegis/relay.env` (to enable live email delivery) and clean up/commit the 11 telemetry drift files in `dev-ops-13`.
