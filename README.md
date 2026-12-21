@@ -172,3 +172,7 @@ Aegis multi-site DR readiness, AIOps webhook triage, and live SMTP alerting are 
 | **AIOps Triage** | `dev-ops-14-aiops.service` (`127.0.0.1:8000/webhook/grafana`) | **Active; receives forwarded `SiteADown` packets** |
 | **GitOps Target** | `recovery-readiness-dev-ops-08-site-b` (`<K3S_NODE>`) | **`Synced / Healthy` @ `cde1014` (`DRY_RUN_ONLY`, `Prune=false`, manual sync)** |
 | **Remote Drift** | `dev-ops-13` `HEAD` | **Matches synced Argo CD revision (`cde1014`)** |
+
+---
+
+> **Public Mirror Notice:** This is a **sanitized version** of the private `dev-ops-16` repository. All RFC1918 IP addresses, internal DNS hostnames, personal identifiers, and credentials have been scrubbed via `scripts/sync-public.sh` prior to publication.
