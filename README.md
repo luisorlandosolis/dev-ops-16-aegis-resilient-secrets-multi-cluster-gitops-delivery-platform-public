@@ -176,3 +176,16 @@ Aegis multi-site DR readiness, AIOps webhook triage, and live SMTP alerting are 
 ---
 
 > **Public Mirror Notice:** This is a **sanitized version** of the private `dev-ops-16` repository. All RFC1918 IP addresses, internal DNS hostnames, personal identifiers, and credentials have been scrubbed via `scripts/sync-public.sh` prior to publication.
+
+---
+
+## 12. Architectural Decision: Human-in-the-Loop vs. Full Automation
+
+Although the Aegis pipeline was built to support **fully automated** failover, we deliberately chose **Human-in-the-Loop / Manual Cutover (`DRY_RUN_ONLY`)** for production safety:
+
+* **Why Manual Won:** Fully automated failover on a single-site outage signal introduces high **split-brain and false-positive risks** (e.g., transient network blips powering on cold-standby VMs, conflicting ingress routes, or unreviewed state drift). Gating execution behind `DRY_RUN_ONLY`, live SMTP alerts, and AIOps triage keeps a human in control of the actual cutover.
+* **How to Enable Full Automation Against Git (If Desired):**
+  1. **Disable the dry-run gate:** Switch `DRY_RUN_ONLY` off in `aegis-relay` so correlated `SiteADown` + Argo CD drift events invoke the failover playbook live against the standby hypervisor.
+  2. **Require multi-signal quorum:** Keep the 900s cooldown active and require both HTTP probe failure and hypervisor node unreachable (plus `OutOfSync` from Git) before triggering power-on.
+  3. **Promote Site B Argo CD to automated sync:** In the Site B Application manifest in Git, enable `syncPolicy.automated` (`selfHeal: true`, keeping `prune: false` initially) and merge via PR so Git remains the single source of truth for cutover state.
+  4. **Automate edge failover:** Pair automated DNS/NGINX upstream health checks with verified `traefik` route parity on the standby cluster.
