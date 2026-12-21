@@ -4,7 +4,7 @@
 
 ---
 
-![System Architecture Diagram](docs/images/system-architecture.jpg)
+![System Architecture Diagram](diagrams/Aiops_Proxmox.jpeg)
 
 ![Status](https://img.shields.io/badge/Status-Complete_%26_Verified-brightgreen?style=flat)
 ![Proxmox VE](https://img.shields.io/badge/Proxmox_VE-E57000?style=flat&logo=proxmox&logoColor=white)
