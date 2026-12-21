@@ -252,3 +252,47 @@ upstream aegis_http {
 - **Safety brakes active:** `DRY_RUN_ONLY`, `Prune=false`, and manual Argo CD sync prevent autonomous cutover.
 - **SMTP disabled:** `AEGIS_SMTP_*` is unconfigured in `/etc/aegis/relay.env` (`skipped_no_smtp_env`).
 - **Unpushed telemetry drift in `dev-ops-13`:** 11 local files remain modified (`gitops/readiness/*-stages.yaml` and `recovery-engine/results/*`).
+
+---
+
+## DR Readiness & AIOps Closeout (Verified 2026-12-21)
+
+**Status:** Complete & Verified (Human-in-the-Loop / Manual Cutover)  
+**Target Revision:** `cde1014357c2f87685e85a5c79863f58a2796911`  
+**Repository:** `dev-ops-13-platform-resilience-recovery-orchestration-platform` (`gitops/site-b/dev-ops-08`, `targetRevision: HEAD`)
+
+### 1. Executive Summary
+Multi-site DR readiness between Proxmox Site A and the `<K3S_NODE>` GitOps target is verified for alerting, drift visibility, and controlled manual promotion. Automated failover remains intentionally disabled to prevent split-brain writes, false-positive flapping, and unintended resource pruning.
+
+### 2. Infrastructure & Governance Matrix
+| Component | Host / Endpoint | Key State / Config | Guardrails & Notes |
+| :--- | :--- | :--- | :--- |
+| **Webhook Relay** | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>:9000`) | `aegis-relay` active; `/etc/aegis/relay.env` (`0600`) | `AEGIS_SMTP_*` verified; 900s cooldown at `/run/aegis-relay/site_a_down_email.json` |
+| **AIOps Receiver** | `127.0.0.1:8000/webhook/grafana` | `dev-ops-14-aiops.service` | Receives forwarded packets; supports `SiteADown` triage flow |
+| **Argo CD App** | `<K3S_NODE>` (`<PRIMARY_CLUSTER>-k8s-control-01`) | `recovery-readiness-dev-ops-08-site-b` | `Synced / Healthy`, zero conditions, manual sync, `CreateNamespace=true`, `Prune=false` |
+| **Source Repo** | GitHub (`dev-ops-13`) | `gitops/site-b/dev-ops-08` @ `HEAD` | Matches `cde1014357c2f87685e85a5c79863f58a2796911`; remains `DRY_RUN_ONLY` |
+
+### 3. Verified Closeout Evidence
+1. **Cooldown Guard:** Second `POST /hooks/site-a-down` returned `{"ok": true, "decision": "SUPPRESSED", "reason": "site_a_cooldown_active", "remaining_sec": 718, "cooldown_file": "/run/aegis-relay/site_a_down_email.json"}`.
+2. **Env Hygiene:** Duplicate unprefixed `SMTP_*` keys and `/etc/aegis/relay.env.bak` removed; permissions set to `0600`; `systemctl is-active aegis-relay` returned `active`; live `[AEGIS DR] SiteADown` email delivered.
+3. **Cluster Sync & Conditions:** `recovery-readiness-dev-ops-08-site-b` reported `Synced / Healthy` at `cde1014357c2f87685e85a5c79863f58a2796911` with empty `.status.conditions`.
+4. **Sync Policy:** `.spec.syncPolicy` confirmed as `{"syncOptions":["CreateNamespace=true","Prune=false"]}` (no automated or `selfHeal` block).
+5. **Remote HEAD Check:** `git ls-remote` confirmed `cde1014357c2f87685e85a5c79863f58a2796911` `HEAD`.
+
+### 4. Operational Runbooks
+- **Failover Flow (Manual / Human-in-the-Loop):**
+  1. Receive `[AEGIS DR] SiteADown` email and rule out transient ISP/network blips or scheduled reboots (Argo CD default repo polling is 3 min).
+  2. Fence Site A workloads/storage writers to prevent split-brain writes.
+  3. Verify `<K3S_NODE>` reports `Synced / Healthy` and zero conditions on `<PRIMARY_CLUSTER>-k8s-control-01`.
+  4. Promote out of `DRY_RUN_ONLY` in Git only when intentionally cutting over, then run manual Argo CD sync.
+  5. Shift DNS/ingress to Site B and validate service health/logs.
+- **Failback Flow (Site A Restored):**
+  1. Stabilize Site A Proxmox hosts, storage, and baseline services.
+  2. Reconcile any state/write deltas from Site B during the outage.
+  3. Drain Site B and return DNS/ingress to Site A.
+  4. Return Site B manifest to `DRY_RUN_ONLY` / standby and sync (mind `Prune=false` for leftover live objects).
+
+### 5. Deferred Security & Hygiene Items
+- **Gmail App Password:** Revoke the previously exposed test App Password in Google Account settings.
+- **Webhook Token Rotation:** Rotate `AEGIS_WEBHOOK_TOKEN` in `/etc/aegis/relay.env` during a future credential cycle and update callers together.
+- **Automation Gate (Future Only):** Before enabling automated failover, add multi-signal quorum, dwell timers, storage/host fencing, capacity checks, and tested failback rollback.

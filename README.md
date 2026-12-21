@@ -159,3 +159,16 @@ The end-to-end `SiteADown` alert correlation path (`aegis-relay` -> `dev-ops-14-
 | **Site B Argo CD App** | `recovery-readiness-dev-ops-08-site-b` (`aegis-dr-site-b` ns) | **`Synced / Healthy` @ `cde1014` (`DRY_RUN_ONLY`, `Prune=false`)** |
 
 **Final two steps remaining:** Configure `AEGIS_SMTP_*` in `/etc/aegis/relay.env` (to enable live email delivery) and clean up/commit the 11 telemetry drift files in `dev-ops-13`.
+
+---
+
+## 11. Final Closeout Status (Complete & Verified)
+
+Aegis multi-site DR readiness, AIOps webhook triage, and live SMTP alerting are **complete and verified** in **Human-in-the-Loop / Manual Cutover** mode:
+
+| Layer | Target / Service | Verified State |
+| :--- | :--- | :--- |
+| **Alerting & Relay** | `aegis-relay.service` (`<JUMPBOX_IP>:9000`) | **Live SMTP delivered; 900s cooldown verified (`SUPPRESSED`); `relay.env` `0600`** |
+| **AIOps Triage** | `dev-ops-14-aiops.service` (`127.0.0.1:8000/webhook/grafana`) | **Active; receives forwarded `SiteADown` packets** |
+| **GitOps Target** | `recovery-readiness-dev-ops-08-site-b` (`<K3S_NODE>`) | **`Synced / Healthy` @ `cde1014` (`DRY_RUN_ONLY`, `Prune=false`, manual sync)** |
+| **Remote Drift** | `dev-ops-13` `HEAD` | **Matches synced Argo CD revision (`cde1014`)** |
