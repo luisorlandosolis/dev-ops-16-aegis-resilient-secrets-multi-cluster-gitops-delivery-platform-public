@@ -21,7 +21,7 @@
 ## 1. Overview & Executive Summary
 
 **DevOps-16: Aegis** extends the existing `CI/CD`, `GitOps`, and `Vault` delivery pipeline with:
-- **Edge HTTP Failover (`<ORCHESTRATOR_HOST>` / `<JUMPBOX_IP>`):** NGINX `1.24.0` sits in front of the primary cluster (`<PRIMARY_CLUSTER>-k8s-control-01` / `<LEGACY_GATEWAY_IP>88`, `ingress-nginx`) and standby cluster (`<K3S_NODE>` / `<K3S_NODE_IP>`, `traefik`) via `/etc/nginx/sites-available/aegis-failover.conf`.
+- **Edge HTTP Failover (`<ORCHESTRATOR_HOST>` / `<JUMPBOX_IP>`):** NGINX `1.24.0` sits in front of the primary cluster (`<PRIMARY_CLUSTER>-k8s-control-01` / `<PRIMARY_K8S_IP>`, `ingress-nginx`) and standby cluster (`<K3S_NODE>` / `<K3S_NODE_IP>`, `traefik`) via `/etc/nginx/sites-available/aegis-failover.conf`.
 - **Cold-Standby DR Compute (`<PVE_SECONDARY_NODE>` / `<PVE_SECONDARY_IP>`):** Recovery VMs `203` (`<STANDBY_VPN_VM>`) and `204` (`<STANDBY_BASTION_VM>`) on `local-lvm`, powered on via least-privilege RBAC (`aegis@pve!failover` / `AegisPower` scoped to `/vms/203` and `/vms/204`).
 - **Out-of-Band Monitoring Reuse:** Reuses bare-metal `<ORCHESTRATOR_HOST>` (`systemd-detect-virt`: `none`) for Prometheus, Grafana, and `ansible-webhook` - zero duplicated Prometheus infrastructure.
 
@@ -43,7 +43,7 @@
     [ <ORCHESTRATOR_HOST> (<JUMPBOX_IP>) - Bare Metal ]       [ K8s Primary / Standby ]
     +--------------------------------------+       +----------------------------------+
     | NGINX 1.24.0 (aegis-failover.conf)   |------>| <PRIMARY_CLUSTER>-k8s-control-01            |
-    |  - primary: max_fails=2 timeout=10s  |       | <LEGACY_GATEWAY_IP>88 (ingress-nginx)    |
+    |  - primary: max_fails=2 timeout=10s  |       | <PRIMARY_K8S_IP> (ingress-nginx)    |
     |  - backup:  automatic failover       |       +----------------------------------+
     |                                      |       +----------------------------------+
     | Prometheus & Grafana (existing)      |------>| <K3S_NODE>                            |
@@ -67,7 +67,7 @@
 | **Registry & Secrets** | Container Registry / Vault | Cluster / Vault | Existing |
 | **GitOps** | ArgoCD | `<PRIMARY_CLUSTER>-k8s-control-01` & `<K3S_NODE>` | Existing |
 | **Monitoring & Edge Proxy** | Bare-metal, NGINX `1.24.0`, Prometheus, Grafana, `ansible-webhook` | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`) | **Live & Verified** |
-| **Primary Cluster** | Kubernetes (`ingress-nginx`, `LoadBalancer`) | `<PRIMARY_CLUSTER>-k8s-control-01` (`<LEGACY_GATEWAY_IP>88`) | **Audited (6 Routes)** |
+| **Primary Cluster** | Kubernetes (`ingress-nginx`, `LoadBalancer`) | `<PRIMARY_CLUSTER>-k8s-control-01` (`<PRIMARY_K8S_IP>`) | **Audited (6 Routes)** |
 | **Standby Cluster** | K3s (`traefik`, default `IngressClass`) | `<K3S_NODE>` (`<K3S_NODE_IP>`) | **Warm Standby** |
 | **Hypervisor (DR)** | Proxmox VE (`local-lvm`) | `<PVE_SECONDARY_NODE>` (`<PVE_SECONDARY_IP>`) | **Verified** |
 | **Cold-Standby VPN** | `<STANDBY_VPN_VM>` (`aegis@pve!failover`) | `<PVE_SECONDARY_NODE>` (VM `203`) | **Restored & Scoped** |
@@ -105,7 +105,7 @@
 - **[Phase 2 - Edge HTTP Failover (Verified)]:** Audited all 6 `ingress-nginx` routes, verified `traefik` on `<K3S_NODE>`, deployed `aegis-failover.conf`, confirmed `HTTP/1.1 200 OK`.
 - **[Phase 3 - Webhook & Exporters (Planned)]:** Rotate token secret into `.env`, build Python `recovery-webhook` + Ansible playbook, add `blackbox_exporter` / `pve-exporter`.
 - **[Phase 4 - HTTPS & Route Parity (Planned)]:** Extend `aegis-failover.conf` to port `443` and author matching `traefik` Ingresses on `<K3S_NODE>`.
-- **[Phase 5 - Failover Drill (Planned)]:** Simulate `<LEGACY_GATEWAY_IP>88` outage, verify failover to `<K3S_NODE_IP>` and VM `203`/`204` boot.
+- **[Phase 5 - Failover Drill (Planned)]:** Simulate `<PRIMARY_K8S_IP>` outage, verify failover to `<K3S_NODE_IP>` and VM `203`/`204` boot.
 
 ### Live Verification Commands
     sudo nginx -t && sudo systemctl reload nginx
@@ -121,11 +121,11 @@
 
 ## 8. Dual-Site Observability & ArgoCD Separation (Verified)
 
-Both clusters now have isolated GitOps control planes (`argocd.<INTERNAL_DOMAIN>` on `.188` vs. local-only `argocd-b.<INTERNAL_DOMAIN>` on `.221` via Traefik TLS) and live dual-site Prometheus/Grafana monitoring (`aegis-dual-site`) on `<ORCHESTRATOR_HOST>`:
+Both clusters now have isolated GitOps control planes (`argocd.<INTERNAL_DOMAIN>` on `<PRIMARY_K8S_OCTET>` vs. local-only `argocd-b.<INTERNAL_DOMAIN>` on `<K3S_NODE_OCTET>` via Traefik TLS) and live dual-site Prometheus/Grafana monitoring (`aegis-dual-site`) on `<ORCHESTRATOR_HOST>`:
 
 | Job / Component | Target | Status |
 | :--- | :--- | :--- |
-| `pve_a` (`module: site_a`) | `<LEGACY_GATEWAY_IP>54` (`node/pve`) | **Live (`up == 1`, zero 401s)** |
+| `pve_a` (`module: site_a`) | `<PVE_PRIMARY_IP>` (`node/pve`) | **Live (`up == 1`, zero 401s)** |
 | `pve` (`module: default`) | `<PVE_SECONDARY_IP>` (`node/<PVE_SECONDARY_NODE>`) | **Live (`up == 1`, token rotation pending)** |
 | `blackbox_http_a` | `https://argocd.<INTERNAL_DOMAIN>/` | **Live (`up == 1`, ~12ms)** |
 | `blackbox_http` | `https://argocd-b.<INTERNAL_DOMAIN>/` | **Live (`up == 1`, ~13ms)** |

@@ -130,7 +130,7 @@ pveum user token add aegis@pve failover --privsep 1
 ## 6. Phase 2 Progress (~60% Complete — 2026-12-19)
 
 - **Cold-Standby VMs Restored & ACL-Verified:** VMs `203` (`<STANDBY_VPN_VM>`) and `204` (`<STANDBY_BASTION_VM>`) restored to `<PVE_SECONDARY_NODE>` (`local-lvm`); `aegis@pve!failover` (`AegisPower`) verified against `/vms/203` and `/vms/204`. *(Rotate token secret before storing in `.env` on `<ORCHESTRATOR_HOST>`.)*
-- **Primary Cluster (`<PRIMARY_CLUSTER>-k8s-control-01` / `<LEGACY_GATEWAY_IP>88`) Ingress Audit:** `ingress-nginx-controller` (`LoadBalancer`, `80:30577/TCP, 443:32099/TCP`) serves 6 active routes:
+- **Primary Cluster (`<PRIMARY_CLUSTER>-k8s-control-01` / `<PRIMARY_K8S_IP>`) Ingress Audit:** `ingress-nginx-controller` (`LoadBalancer`, `80:30577/TCP, 443:32099/TCP`) serves 6 active routes:
   - `argocd.<INTERNAL_DOMAIN>` (`argocd/argocd-ingress`) — `80, 443`
   - `jenkins.<INTERNAL_DOMAIN>` (`cicd/jenkins-ingress`) — `80, 443`
   - `nginx.<LAB_DOMAIN>` (`default/nginx-ingress`) — `80`
@@ -146,7 +146,7 @@ pveum user token add aegis@pve failover --privsep 1
 
 ```nginx
 upstream aegis_http {
-    server <LEGACY_GATEWAY_IP>88:80 max_fails=2 fail_timeout=10s;
+    server <PRIMARY_K8S_IP>:80 max_fails=2 fail_timeout=10s;
     server <K3S_NODE_IP>:80 backup;
 }
 
@@ -159,7 +159,7 @@ upstream aegis_http {
 2. Rotate the `aegis@pve!failover` API token secret before deploying `.env`.
 3. Extend `/etc/nginx/sites-available/aegis-failover.conf` for HTTPS/TLS (port `443`).
 4. Create matching `traefik` `Ingress` manifests on `<K3S_NODE>` for all 6 hostnames.
-5. Run end-to-end simulated outage test (`<LEGACY_GATEWAY_IP>88` down -> verify failover to `<K3S_NODE_IP>` + VM `203`/`204` boot).
+5. Run end-to-end simulated outage test (`<PRIMARY_K8S_IP>` down -> verify failover to `<K3S_NODE_IP>` + VM `203`/`204` boot).
 
 ---
 
@@ -168,9 +168,9 @@ upstream aegis_http {
 ### 1. Inventory & Addressing
 | Layer | Site A (Primary) | Site B (DR) | Shared (`<ORCHESTRATOR_HOST>`) |
 | :--- | :--- | :--- | :--- |
-| **Proxmox VE** | `<LEGACY_GATEWAY_IP>54` (`node/pve`, `site="a"`, `role="primary"`, `target_name="proxmox-a-154"`) | `<PVE_SECONDARY_IP>` (`node/<PVE_SECONDARY_NODE>`, `default` module) | N/A |
-| **Proxmox API** | `https://<LEGACY_GATEWAY_IP>54:8006/api2/json` | `https://<PVE_SECONDARY_IP>:8006/api2/json` | N/A |
-| **Argo CD FQDN** | `https://argocd.<INTERNAL_DOMAIN>/` (legacy `.188` probe retired) | `https://argocd-b.<INTERNAL_DOMAIN>/` (local admin only, no OIDC/SSO) | N/A |
+| **Proxmox VE** | `<PVE_PRIMARY_IP>` (`node/pve`, `site="a"`, `role="primary"`, `target_name="proxmox-a-<PRIMARY_PVE_OCTET>"`) | `<PVE_SECONDARY_IP>` (`node/<PVE_SECONDARY_NODE>`, `default` module) | N/A |
+| **Proxmox API** | `https://<PVE_PRIMARY_IP>:8006/api2/json` | `https://<PVE_SECONDARY_IP>:8006/api2/json` | N/A |
+| **Argo CD FQDN** | `https://argocd.<INTERNAL_DOMAIN>/` (legacy `<PRIMARY_K8S_OCTET>` probe retired) | `https://argocd-b.<INTERNAL_DOMAIN>/` (local admin only, no OIDC/SSO) | N/A |
 | **PVE Exporter** | Module `site_a` (`/etc/aegis/pve.yml`, `<ADMIN_USER>@pam!monitoring`) | Module `default` (`/etc/aegis/pve.yml`, pending rotation) | `pve-exporter` (`127.0.0.1:9221/pve`) |
 | **Blackbox Job** | `blackbox_http_a` (`target_name="argocd-a-188"`) | `blackbox_http` | Queried by Prometheus |
 | **TSDB & UI** | N/A | N/A | Prometheus (`127.0.0.1:9090`), Grafana (`aegis-dual-site`) |
@@ -178,7 +178,7 @@ upstream aegis_http {
 ### 2. Security Controls & Routing Notes
 - **POSIX ACL:** `/etc/aegis/pve.yml` uses `setfacl -m u:101:r /etc/aegis/pve.yml` so non-root UID 101 in `pve-exporter` can read tokens without world-readable permissions.
 - **Immutability Lock:** `/home/<ADMIN_USER>/docker/monitoring/prometheus.yml` is protected with `chattr +i` (unlock with `sudo chattr -i`, validate with `promtool check config`, re-lock with `sudo chattr +i`).
-- **Argo CD Separation:** `argocd.<INTERNAL_DOMAIN>` (`.188`) stays untouched; `argocd-b.<INTERNAL_DOMAIN>` (`.221`) uses Traefik (`argocd-b-traefik`, `argocd-b-tls`) and local admin auth only. Both are probed synthetically via Blackbox (`up`, `probe_duration_seconds`).
+- **Argo CD Separation:** `argocd.<INTERNAL_DOMAIN>` (`<PRIMARY_K8S_OCTET>`) stays untouched; `argocd-b.<INTERNAL_DOMAIN>` (`<K3S_NODE_OCTET>`) uses Traefik (`argocd-b-traefik`, `argocd-b-tls`) and local admin auth only. Both are probed synthetically via Blackbox (`up`, `probe_duration_seconds`).
 
 ### 3. Completed & Verified Changes
 1. Verified Site A API token (`<ADMIN_USER>@pam!monitoring=<SITE_A_PVE_TOKEN_SECRET>`) returning HTTP 200 on `/api2/json/version`.
