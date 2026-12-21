@@ -192,3 +192,35 @@ upstream aegis_http {
 - Tighten `<ADMIN_USER>@pam!monitoring` on Site A to least-privilege `PVEAuditor`.
 - Wire two-webhook failover correlation: Alertmanager (`SiteADown`) -> `/hooks/failover-node-b` + Argo CD Notifications (`OutOfSync`) -> `/hooks/argo-drift` with cooldown/lockfile.
 - Run Ansible with `dry_run: true` before live DR drills.
+
+---
+
+## Relay Service, Dry-Run Failover Gate & GitOps Handoff (Verified 2026-12-20)
+
+### 1. Hosts, Endpoints & Repository Reference
+| Component | Host / Endpoint | Role & Notes |
+| :--- | :--- | :--- |
+| **Jumpbox / Relay Host** | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`, user `<ADMIN_USER>`) | Hosts `aegis-relay`, Ansible playbook, GitHub SSH auth, temp GitOps clone |
+| **Relay Listener** | `<JUMPBOX_IP>:9000` | Python HTTP relay (`/opt/aegis-relay/relay.py`); `HOLD` / `waiting_for_correlation` verified (`200 OK` on manual POST) |
+| **Proxmox B Target** | `<PVE_SECONDARY_NODE>` (`<PVE_SECONDARY_IP>`) | Target node for cold-standby VMs `203` and `204` in dry-run recap |
+| **K8s Control Node** | `<PRIMARY_CLUSTER>-k8s-control-01` (user `<ADMIN_USER>`) | Hosts Argo CD (`argocd` ns) and `argocd-notifications-cm` |
+| **GitOps Repository** | `dev-ops-13-platform-resilience-recovery-orchestration-platform` | Branch `main`, synced at `d891a4b8744e3721fe2914fdb7cb01f709b68efe` (`2026-12-21T05:28:35Z`) |
+
+### 2. Service & File Inventory (`<ORCHESTRATOR_HOST>` / `<JUMPBOX_IP>`)
+- **Systemd Unit:** `/etc/systemd/system/aegis-relay.service` (`enabled`, `active (running)`, `Main PID 935975`, `Restart=always`, `RestartSec=3`, `RuntimeDirectory=aegis-relay`, `EnvironmentFile=/etc/aegis/relay.env`).
+- **Drop-In Override:** `/etc/systemd/system/aegis-relay.service.d/bind.conf` (`Environment=AEGIS_BIND_HOST=<JUMPBOX_IP>`).
+- **Runtime Dir:** `/run/aegis-relay` (clean; stale `/tmp/aegis-dryrun.cfg` removed).
+- **Relay & Playbook Dir:** `/opt/aegis-relay` (`relay.py`, `relay.py.bak.2026-12-20-194819`, `failover_site_b.yml`, `failover_site_b.yml.bak.2026-12-20-192200`).
+- **Temp GitOps Checkout:** `/tmp/aegis-gitops` (`main...origin/main`; `argocd/applications/recovery-readiness-dev-ops-08.yaml` with `prune: true`, `selfHeal: false`).
+
+### 3. Verified Behavior & Open Gaps
+- **Dry-run failover gate (verified):** `19:55:40` journal logged `mode=DRY_RUN_ONLY`, `drift_app=smoke-test`, `site_a_reachable=True`, `action=SKIP_LIVE_WAKE_DRY_RUN`, `target_node=<PVE_SECONDARY_IP>`, Ansible recap `ok=3 changed=0 unreachable=0 failed=0 skipped=2` (skipping Proxmox API token assertion and powering on VMs `203`/`204`).
+- **Argo CD Notifications state:** `argocd-notifications-cm` has empty context and only `dev-ops-14` subscribed to `on-sync-succeeded` (posting to `http://<JUMPBOX_IP>:8000/webhook/argocd`). `Trigger 'on-drift-site-a' FAILED` previously observed on `recovery-readiness-dev-ops-08`; no SMTP/email service configured.
+- **Persistence gap:** `aegis.io/site: a` and `notifications.argoproj.io/subscribe.on-drift-site-a.aegis-relay` are not yet committed to `argocd/applications/recovery-readiness-dev-ops-08.yaml` in Git.
+- **Remaining hardening:** Argo CD-B mirroring, `nftables` allowlist on `<JUMPBOX_IP>:9000`, `SiteADown` Prometheus emitter timer, `/status` endpoint, and Python SMTP alert hookup.
+
+### 4. Resume Checklist & Watchouts
+1. Verify `systemctl is-active aegis-relay`, `ss -tlnp | grep 9000`, and `ls -la /etc/aegis/relay.env` (`root:root`, `0600`).
+2. Check `git status -sb` in `/tmp/aegis-gitops` before committing `aegis.io/site: a` and subscription annotations (`prune: true` can drop uncommitted live annotations during syncs).
+3. Pick one narrow objective: (a) wire Python SMTP alerts, (b) resolve `on-drift-site-a` on `<PRIMARY_CLUSTER>-k8s-control-01`, or (c) run a `k3s` + Argo CD drill before touching live Proxmox B wake gates.
+- **Watchout:** Safe to pause. `DRY_RUN_ONLY` and Proxmox API-token gates remain intact; Site A outages will not auto-wake VMs `203`/`204` or send drift emails.

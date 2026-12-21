@@ -131,3 +131,17 @@ Both clusters now have isolated GitOps control planes (`argocd.<INTERNAL_DOMAIN>
 | `blackbox_http` | `https://argocd-b.<INTERNAL_DOMAIN>/` | **Live (`up == 1`, ~13ms)** |
 
 **Hardening & Next Steps:** Rotate Site B default token (keeping `setfacl u:101:r` on `/etc/aegis/pve.yml`), scope Site A token to `PVEAuditor`, and wire two-webhook failover correlation (`SiteADown` + Argo CD `OutOfSync`) with `dry_run: true` Ansible validation.
+
+---
+
+## 9. Failover Relay & Dry-Run Gate (Verified)
+
+The Aegis failover relay (`aegis-relay.service`) is active on `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>:9000`) and gated behind `DRY_RUN_ONLY`:
+
+| Component | Endpoint / Path | Status |
+| :--- | :--- | :--- |
+| **`aegis-relay.service`** | `<JUMPBOX_IP>:9000` (`/opt/aegis-relay/relay.py`) | **Active (`HOLD` / `200 OK` verified)** |
+| **Failover Playbook** | `/opt/aegis-relay/failover_site_b.yml` | **Dry-run verified (`ok=3 changed=0 skipped=2`)** |
+| **Argo CD Notifications** | `argocd-notifications-cm` (`<PRIMARY_CLUSTER>-k8s-control-01`) | **Pending `on-drift-site-a` fix & Git persistence** |
+
+**Status:** Safe to pause—`DRY_RUN_ONLY` and Proxmox API-token gates remain intact so Site A outages will not auto-wake VMs `203`/`204` on `<PVE_SECONDARY_NODE>` (`<PVE_SECONDARY_IP>`).
