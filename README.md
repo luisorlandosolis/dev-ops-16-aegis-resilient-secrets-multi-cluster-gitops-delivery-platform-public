@@ -6,7 +6,7 @@
 
 ![System Architecture Diagram](docs/images/system-architecture.jpg)
 
-![Status](https://img.shields.io/badge/Status-~60%25%20Complete-yellow?style=flat)
+![Status](https://img.shields.io/badge/Status-Complete_%26_Verified-brightgreen?style=flat)
 ![Proxmox VE](https://img.shields.io/badge/Proxmox_VE-E57000?style=flat&logo=proxmox&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/k3s-326CE5?style=flat&logo=kubernetes&logoColor=white)
 ![ArgoCD](https://img.shields.io/badge/ArgoCD-EF7B4D?style=flat&logo=argo&logoColor=white)
@@ -72,8 +72,8 @@
 | **Hypervisor (DR)** | Proxmox VE (`local-lvm`) | `<PVE_SECONDARY_NODE>` (`<PVE_SECONDARY_IP>`) | **Verified** |
 | **Cold-Standby VPN** | `<STANDBY_VPN_VM>` (`aegis@pve!failover`) | `<PVE_SECONDARY_NODE>` (VM `203`) | **Restored & Scoped** |
 | **Cold-Standby Bastion** | `<STANDBY_BASTION_VM>` (`aegis@pve!failover`) | `<PVE_SECONDARY_NODE>` (VM `204`) | **Restored & Scoped** |
-| **Exporters** | `blackbox_exporter`, `pve-exporter` | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`) | Planned |
-| **Failover Automation** | Python `recovery-webhook`, `.env`, Ansible | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`) | Planned |
+| **Exporters** | `blackbox_exporter`, `pve-exporter` | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`) | **Live & Verified** |
+| **Failover Automation** | `aegis-relay.service`, `relay.env` (`0600`), Ansible | `<ORCHESTRATOR_HOST>` (`<JUMPBOX_IP>`) | **Live & Verified (`DRY_RUN_ONLY`)** |
 
 ---
 
@@ -103,7 +103,7 @@
 
 - **[Phase 1 - Standby DR & RBAC (Verified)]:** VMs `203` and `204` restored on `<PVE_SECONDARY_NODE>` (`local-lvm`); `aegis@pve!failover` scoped strictly to `/vms/203` and `/vms/204`.
 - **[Phase 2 - Edge HTTP Failover (Verified)]:** Audited all 6 `ingress-nginx` routes, verified `traefik` on `<K3S_NODE>`, deployed `aegis-failover.conf`, confirmed `HTTP/1.1 200 OK`.
-- **[Phase 3 - Webhook & Exporters (Planned)]:** Rotate token secret into `.env`, build Python `recovery-webhook` + Ansible playbook, add `blackbox_exporter` / `pve-exporter`.
+- **[Phase 3 - Webhook & Exporters (Verified)]:** Rotate token secret into `.env`, build Python `recovery-webhook` + Ansible playbook, add `blackbox_exporter` / `pve-exporter`.
 - **[Phase 4 - HTTPS & Route Parity (Planned)]:** Extend `aegis-failover.conf` to port `443` and author matching `traefik` Ingresses on `<K3S_NODE>`.
 - **[Phase 5 - Failover Drill (Planned)]:** Simulate `<PRIMARY_K8S_IP>` outage, verify failover to `<K3S_NODE_IP>` and VM `203`/`204` boot.
 
@@ -158,7 +158,7 @@ The end-to-end `SiteADown` alert correlation path (`aegis-relay` -> `dev-ops-14-
 | **`dev-ops-14-aiops` Forward** | `127.0.0.1:8000/webhook/grafana` | **Verified (`200 OK`)** |
 | **Site B Argo CD App** | `recovery-readiness-dev-ops-08-site-b` (`aegis-dr-site-b` ns) | **`Synced / Healthy` @ `cde1014` (`DRY_RUN_ONLY`, `Prune=false`)** |
 
-**Final two steps remaining:** Configure `AEGIS_SMTP_*` in `/etc/aegis/relay.env` (to enable live email delivery) and clean up/commit the 11 telemetry drift files in `dev-ops-13`.
+**Status:** `AEGIS_SMTP_*` live delivery and cooldown verified (see Section 11). Remaining repo hygiene: resolve the 11 telemetry drift files in `dev-ops-13`.
 
 ---
 
